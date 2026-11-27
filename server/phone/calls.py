@@ -11,7 +11,7 @@ from django.db import connection
 
 from . import apns, voipms
 from .models import PhoneSettings
-from .texts import VOIPMS_TIME, _when, digits, pretty
+from .texts import VOIPMS_TIME, _when, digits, line, pretty
 
 
 def forward_number():
@@ -24,15 +24,15 @@ def _background(work, *args):
     threading.Thread(target=work, args=args, daemon=True).start()
 
 
-def _push_call(sender):
+def _push_call(sender, did):
     try:
-        apns.notify(pretty(sender) if sender else "No Caller ID", "Incoming call")
+        apns.notify(pretty(sender) if sender else "No Caller ID", "Incoming call", subtitle=line(did) if did else "")
     finally:
         connection.close()
 
 
-def ring(sender):
-    """Asterisk asks this when a call comes in. Return the cell to forward the call to, or "".
+def ring(sender, did=""):
+    """Asterisk asks this when a call comes in, with the own number DID that was called. Return the cell to forward the call to, or "".
 
     With forwarding on, the cell rings as a regular call, so no push goes. Without it, the iPhone gets a push, so an
     app that is closed can open and take the call: Asterisk waits 20 seconds for it. The push goes in
@@ -40,7 +40,7 @@ def ring(sender):
     """
     forward = forward_number()
     if not forward:
-        _background(_push_call, digits(sender))
+        _background(_push_call, digits(sender), digits(did))
     return forward
 
 

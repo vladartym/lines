@@ -12,7 +12,7 @@ from django.db.models import Count, Max, Q
 from django.utils import timezone as django_time
 
 from . import apns, voipms
-from .models import Text
+from .models import LineName, Text
 
 # VoIP.ms writes its dates in Toronto time, and its `timezone` parameter
 # converts as if Toronto never moved its clocks: in summer, 0 gives a time one
@@ -35,6 +35,13 @@ def digits(number):
 def pretty(number):
     """(555) 555-0100, the way a phone shows a number."""
     return f"({number[:3]}) {number[3:6]}-{number[6:]}" if len(number) == 10 else number
+
+
+def line(did):
+    """The own number that a text or a call went to, for the push: "Work - (555) 555-0100", or the number alone."""
+    did = digits(did)
+    name = LineName.objects.filter(did=did).values_list("name", flat=True).first()
+    return f"{name} - {pretty(did)}" if name else pretty(did)
 
 
 def numbers():
@@ -133,7 +140,7 @@ def incoming(sender, did, message):
         # callback itself, and the next sync copies the text in.
         new = [Text(did=digits(did), contact=sender, incoming=True, body=message)]
     for text in new:
-        apns.notify(pretty(text.contact), text.body or "Picture", {"did": text.did, "contact": text.contact})
+        apns.notify(pretty(text.contact), text.body or "Picture", {"did": text.did, "contact": text.contact}, line(text.did))
     return new
 
 

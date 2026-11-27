@@ -33,7 +33,7 @@ def incoming_call(request, token):
     """Asterisk calls this when a call comes in. The answer is the cell to forward to, 10 digits, or nothing."""
     if not _hook_allowed(token):
         raise Http404
-    return HttpResponse(calls.ring(request.GET.get("from", "")), content_type="text/plain")
+    return HttpResponse(calls.ring(request.GET.get("from", ""), request.GET.get("to", "")), content_type="text/plain")
 
 
 def phone_allow(request):

@@ -116,7 +116,7 @@ class TextsTests(ApiTestCase):
                 response = self.client.get("/voipms/text/s3cret?from=6475550100&to=4165550123&message=hi")
         self.assertEqual(response.content, b"ok")
         push.assert_called_once()
-        self.assertEqual(push.call_args[0], ("(647) 555-0100", "hi", {"did": "4165550123", "contact": "6475550100"}))
+        self.assertEqual(push.call_args[0], ("(647) 555-0100", "hi", {"did": "4165550123", "contact": "6475550100"}, "(416) 555-0123"))
         self.assertEqual(self.calls[0][1]["contact"], "6475550100")
 
     def test_the_hook_pushes_even_when_voipms_fails(self):
@@ -175,6 +175,15 @@ class CallsTests(ApiTestCase):
         # No forwarding: Asterisk gets nothing to dial, and rings the apps.
         self.assertEqual(response.content, b"")
         self.assertEqual(push.call_args[0], ("(647) 555-0100", "Incoming call"))
+
+    def test_the_push_of_a_call_names_the_line(self):
+        from phone.models import LineName
+
+        LineName.objects.create(did="5555550100", name="Work")
+        with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.apns.notify") as push, \
+                patch("phone.calls._background", lambda work, *args: work(*args)):
+            self.client.get("/voipms/ring/s3cret?from=16475550100&to=15555550100")
+        self.assertEqual(push.call_args.kwargs["subtitle"], "Work - (555) 555-0100")
 
     def test_a_forwarded_call_gives_asterisk_the_cell_and_pushes_nothing(self):
         from phone.models import PhoneSettings

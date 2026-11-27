@@ -64,14 +64,15 @@ def _send(client, device, payload):
     return False
 
 
-def notify(title, body, data=None):
-    """Push an alert to each iPhone with the app. Return True when at least one phone got it."""
+def notify(title, body, data=None, subtitle=""):
+    """Push an alert to each iPhone with the app. Return True when at least one phone got it. SUBTITLE names the line."""
     if not (settings.APNS_KEY and settings.APNS_KEY_ID and settings.APNS_TEAM_ID):
         return False
     devices = list(PhoneDevice.objects.all())
     if not devices:
         return False
-    payload = {"aps": {"alert": {"title": title, "body": body}, "sound": "default"}, **(data or {})}
+    alert = {"title": title, "body": body, **({"subtitle": subtitle} if subtitle else {})}
+    payload = {"aps": {"alert": alert, "sound": "default"}, **(data or {})}
     sent = False
     try:
         with httpx.Client(http2=True, timeout=10) as client:
