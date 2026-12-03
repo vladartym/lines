@@ -109,7 +109,7 @@ class TextsTests(ApiTestCase):
         self.assertEqual([c[0] for c in self.calls], ["getDIDsInfo"])
 
     def test_the_hook_needs_the_token_and_answers_ok(self):
-        with self.settings(PHONE_HOOK_TOKEN="s3cret"):
+        with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.calls._background", lambda work, *args: work(*args)):
             response = self.client.get("/voipms/text/wrong?from=6475550100")
             self.assertEqual(response.status_code, 404)
             with self._voipms({"getSMS": {"sms": [self.SMS]}}), patch("phone.apns.notify") as push:
@@ -121,12 +121,30 @@ class TextsTests(ApiTestCase):
 
     def test_the_hook_pushes_even_when_voipms_fails(self):
         from phone import voipms
-        with self.settings(PHONE_HOOK_TOKEN="s3cret"), \
+        with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.calls._background", lambda work, *args: work(*args)), \
                 patch("phone.voipms.call", side_effect=voipms.Failed("ip_not_enabled")), \
                 patch("phone.apns.notify") as push:
             response = self.client.get("/voipms/text/s3cret?from=16475550100&to=4165550123&message=hi")
         self.assertEqual(response.content, b"ok")
         self.assertEqual(push.call_args[0][:2], ("(647) 555-0100", "hi"))
+
+    def test_a_retry_of_a_text_that_is_in_gets_no_second_push(self):
+        from django.utils import timezone
+        from phone import voipms
+        from phone.models import Text
+        Text.objects.create(key="sms:1", did="4165550123", contact="6475550100", incoming=True, body="code 1",
+                            sent_at=timezone.now())
+        with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.calls._background", lambda work, *args: work(*args)), \
+                patch("phone.voipms.call", side_effect=voipms.Failed("timeout")), patch("phone.apns.notify") as push:
+            response = self.client.get("/voipms/text/s3cret?from=16475550100&to=4165550123&message=code%201")
+        self.assertEqual(response.content, b"ok")
+        push.assert_not_called()
+
+    def test_the_hook_answers_before_the_sync(self):
+        with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.calls._background") as background:
+            response = self.client.get("/voipms/text/s3cret?from=6475550100&to=4165550123&message=hi")
+        self.assertEqual(response.content, b"ok")
+        self.assertEqual(background.call_args[0][1:], ("6475550100", "4165550123", "hi"))
 
     def test_threads_show_the_last_text_and_reading_marks_it_read(self):
         from phone import texts
@@ -293,6 +311,7 @@ class ApnsTests(ApiTestCase):
         from phone import voipms
 
         with self.settings(PHONE_HOOK_TOKEN="s3cret"), patch("phone.apns.notify", return_value=True) as notify, \
+                patch("phone.calls._background", lambda work, *args: work(*args)), \
                 patch("phone.voipms.call", side_effect=voipms.Failed("x")):
             response = self.client.get("/voipms/text/s3cret?from=6475550100&to=4165550123&message=hi")
         self.assertEqual(response.content, b"ok")

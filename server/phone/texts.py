@@ -137,7 +137,11 @@ def incoming(sender, did, message):
         new = [t for t in sync(days=2, contact=sender) if t.incoming]
     except Exception:
         # VoIP.ms refused or timed out. The push still goes out, from the
-        # callback itself, and the next sync copies the text in.
+        # callback itself, and the next sync copies the text in. A text that is in already came again as a retry
+        # of VoIP.ms: it had its push.
+        recent = django_time.now() - timedelta(days=3)
+        if Text.objects.filter(did=digits(did), contact=sender, incoming=True, body=message, sent_at__gte=recent).exists():
+            return []
         new = [Text(did=digits(did), contact=sender, incoming=True, body=message)]
     for text in new:
         apns.notify(pretty(text.contact), text.body or "Picture", {"did": text.did, "contact": text.contact}, line(text.did))

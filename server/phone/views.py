@@ -3,6 +3,7 @@ import hmac
 from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
+from django.db import connection
 from django.http import Http404, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 
@@ -20,13 +21,21 @@ def _hook_allowed(token):
 def incoming_text(request, token):
     """The URL callback of a VoIP.ms number: a text arrived.
 
-    VoIP.ms sends it again every 30 minutes until the answer is "ok", so the answer is "ok" whenever the token is
-    right, even when the sync failed.
+    VoIP.ms sends it again until the answer is "ok". The sync can take a minute when the VoIP.ms API is slow, and
+    VoIP.ms does not wait that long. So the answer is "ok" at once, and the sync and the push run after it.
     """
     if not _hook_allowed(token):
         raise Http404
-    texts.incoming(request.GET.get("from", ""), request.GET.get("to", ""), request.GET.get("message", ""))
+    calls._background(_incoming_text, request.GET.get("from", ""), request.GET.get("to", ""), request.GET.get("message", ""))
     return HttpResponse("ok", content_type="text/plain")
+
+
+def _incoming_text(sender, did, message):
+    try:
+        texts.incoming(sender, did, message)
+    finally:
+        # The thread opened its own database connection.
+        connection.close()
 
 
 def incoming_call(request, token):
